@@ -2,10 +2,15 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::collections::HashMap;
 
-struct Message {
-    pseudo: String,
-    couleur: Option<(u8, u8, u8)>,
-    texte: String,
+use crate::Evenement::Message;
+
+enum Evenement {
+    Message {
+        pseudo: String,
+        couleur: Option<(u8, u8, u8)>,
+        texte: String,
+        action: bool,
+    },
 }
 
 fn lire_tags(tags: &str) -> HashMap<&str, &str> {
@@ -26,7 +31,7 @@ fn couleur_hex(hex: &str) -> Option<(u8, u8, u8)> {
     Some((r, g, b))
 }
 
-fn parser(ligne: &str) -> Option<Message> {
+fn parser(ligne: &str) -> Option<Evenement> {
     
     let (tags, reste) = ligne.strip_prefix('@')?.split_once(' ')?;
     let (prefixe, reste) = reste.strip_prefix(':')?.split_once(' ')?;
@@ -43,7 +48,17 @@ fn parser(ligne: &str) -> Option<Message> {
     let login = prefixe.split('!').next()?;
     let pseudo = tags.get("display-name").filter(|n| !n.is_empty()).copied().unwrap_or(login);
 
-    Some(Message { pseudo: pseudo.to_string(), couleur: tags.get("color").and_then(|c| couleur_hex(c)), texte: texte.to_string() })
+    let (texte, action) = match texte.strip_prefix("\x01ACTION ") {
+        Some(geste) => (geste.trim_end_matches('\x01'), true),
+        None => (texte, false),
+    };
+
+    Some(Message {
+        pseudo: pseudo.to_string(),
+        couleur: tags.get("color").and_then(|c| couleur_hex(c)),
+        texte: texte.to_string(),
+        action,
+     })
 }
 fn main() -> io::Result<()> {
     let chaine = std::env::args().nth(1).unwrap_or(String::from("dantekfr"));
@@ -61,10 +76,10 @@ fn main() -> io::Result<()> {
             continue;
         }
 
-        if let Some(m) = parser(&ligne) {
-            match m.couleur {
-                Some((r, g, b)) => println!("\x1b[1;38;2;{r};{g};{b}m{}\x1b[0m : {}", m.pseudo, m.texte),
-                None => println!("\x1b[1m{}\x1b[0m : {}", m.pseudo, m.texte),
+        if let Some(Message { pseudo, couleur, texte, action: _ }) = parser(&ligne) {
+            match couleur {
+                Some((r, g, b)) => println!("\x1b[1;38;2;{r};{g};{b}m{}\x1b[0m : {}", pseudo, texte),
+                None => println!("\x1b[1m{}\x1b[0m : {}", pseudo, texte),
             }
         }
     }
@@ -77,10 +92,10 @@ mod tests {
 
     #[test]
     fn lit_un_message() {
-        let m = parser("@color=#FF8964;display-name=Moustik :moustik!moustik@moustik.tmi.twitch.tv PRIVMSG #dantekfr :salut le chat").unwrap();
+        let Message { pseudo, couleur, texte, action: _ } = parser("@color=#FF8964;display-name=Moustik :moustik!moustik@moustik.tmi.twitch.tv PRIVMSG #dantekfr :salut le chat").unwrap();
         
-        assert_eq!(m.pseudo, "Moustik");
-        assert_eq!(m.couleur, Some((255, 137, 100)));
-        assert_eq!(m.texte, "salut le chat");
+        assert_eq!(pseudo, "Moustik");
+        assert_eq!(couleur, Some((255, 137, 100)));
+        assert_eq!(texte, "salut le chat");
     }
 }
