@@ -77,9 +77,10 @@ mod tests {
 
     #[test]
     fn lit_un_message() {
-        let m = parser(":moustik!moustik@moustik.tmi.twitch.tv PRIVMSG #dantekfr :salut le chat").unwrap();
+        let m = parser("@color=#FF8964;display-name=Moustik :moustik!moustik@moustik.tmi.twitch.tv PRIVMSG #dantekfr :salut le chat").unwrap();
         
-        assert_eq!(m.pseudo, "moustik");
+        assert_eq!(m.pseudo, "Moustik");
+        assert_eq!(m.couleur, Some((255, 137, 100)));
         assert_eq!(m.texte, "salut le chat");
     }
 }
