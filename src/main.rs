@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use crate::Evenement::Message;
 
+/// Un évènement du chat
 enum Evenement {
     Message {
         pseudo: String,
@@ -31,6 +32,8 @@ fn couleur_hex(hex: &str) -> Option<(u8, u8, u8)> {
     Some((r, g, b))
 }
 
+
+/// Lit une ligne brute de Twitch ; None si on ne sait pas l'afficher
 fn parser(ligne: &str) -> Option<Evenement> {
     
     let (tags, reste) = ligne.strip_prefix('@')?.split_once(' ')?;
@@ -71,15 +74,25 @@ fn main() -> io::Result<()> {
     for ligne in lecteur.lines() {
         let ligne = ligne?;
         
+        // Sans PONG, Twitch nous coupe
         if let Some(reste) = ligne.strip_prefix("PING") {
             write!(flux, "PONG{reste}\r\n")?;
             continue;
         }
 
-        if let Some(Message { pseudo, couleur, texte, action: _ }) = parser(&ligne) {
-            match couleur {
-                Some((r, g, b)) => println!("\x1b[1;38;2;{r};{g};{b}m{}\x1b[0m : {}", pseudo, texte),
-                None => println!("\x1b[1m{}\x1b[0m : {}", pseudo, texte),
+        if let Some(evenement) = parser(&ligne) {
+            match evenement {
+                Message { pseudo, couleur, texte, action} => {
+                    let style = match couleur {
+                        Some((r, g, b)) => format!("\x1b[1;38;2;{r};{g};{b}m"),
+                        None => "\x1b[1m".to_string(),
+                    };
+                    if action {
+                        println!("{style}\x1b[3m* {pseudo} {texte}\x1b[0m");
+                    } else {
+                        println!("{style}{pseudo}\x1b[0m : {texte}");
+                    }
+                }
             }
         }
     }
@@ -98,4 +111,13 @@ mod tests {
         assert_eq!(couleur, Some((255, 137, 100)));
         assert_eq!(texte, "salut le chat");
     }
+
+    #[test]
+    fn lit_un_me() {
+        let Message { pseudo: _, couleur: _, texte, action} = parser("@display-name=Moustik :moustik!moustik@moustik.tmi.twitch.tv PRIVMSG #dantekfr :\x01ACTION danse\x01").unwrap();
+    
+        assert_eq!(texte, "danse");
+        assert!(action); // assert! = vérifie que c'est true
+    }
+
 }
