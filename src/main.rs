@@ -10,6 +10,13 @@ use crate::Evenement::MessageSupprime;
 use crate::Evenement::Exclusion;
 use crate::Evenement::ChatEfface;
 
+use std::fmt;
+
+use std::str::FromStr;
+
+// Les bots à masquer
+const BOTS: [&str; 4] = ["nightbot", "streamelements", "moobot", "dantekos_bot"];
+
 /// Un évènement du chat
 enum Evenement {
     Message {
@@ -24,6 +31,55 @@ enum Evenement {
     MessageSupprime { pseudo : String, texte: String },
     Exclusion { pseudo : String, duree: Option<u32> },
     ChatEfface,
+}
+
+impl Evenement {
+    fn pseudo(&self) -> Option<&str> {
+        match self {
+            Message { pseudo , ..}
+            | Abonnement { pseudo, .. }
+            | Raid {pseudo, ..}
+            | MessageSupprime { pseudo, ..}
+            | Exclusion { pseudo, ..} => Some(pseudo),
+            SubOffert {donateur, ..} => Some(donateur),
+            ChatEfface => None,
+        }
+    }
+    fn est_un_bot(&self) -> bool {
+        match self.pseudo() {
+            Some(pseudo) => BOTS.iter().any(|bot| pseudo.eq_ignore_ascii_case(bot)),
+            None => false,
+        }
+    }
+}
+
+/// On donne à Evenement la capacité Display
+impl fmt::Display for Evenement { 
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Message { pseudo, couleur, texte, action} => {
+                    let style = match couleur {
+                        Some((r, g, b)) => format!("\x1b[1;38;2;{r};{g};{b}m"),
+                        None => "\x1b[1m".to_string(),
+                    };
+
+                    if *action {
+                        write!(f, "{style}\x1b[3m* {pseudo} {texte}\x1b[0m")
+                    } else {
+                        write!(f, "{style}{pseudo}\x1b[0m : {texte}")
+                    }
+
+                }
+                Abonnement { pseudo, mois: 1 } => write!(f, "{pseudo} s'abonne !"),
+                Abonnement { pseudo, mois } => write!(f, "{pseudo} s'abonne ! Cela fait {mois} d'abonnement !"),
+                SubOffert { donateur, receveur } => write!(f, "{donateur} offre un abonnement à {receveur}"),
+                Raid { pseudo, viewers } => write!(f, "{pseudo} raid la chaine avec {viewers} viewers !"),
+                MessageSupprime { pseudo, texte } => write!(f, "Message de {pseudo} supprimé : {texte}"),
+                Exclusion { pseudo, duree: Some(secondes) } => write!(f, "{pseudo} est banni pour {secondes} s"),
+                Exclusion { pseudo, duree: None } => write!(f, "{pseudo} est banni définitivement."),
+                ChatEfface => write!(f, "le chat a été effacé"),
+        }
+    }
 }
 
 fn lire_tags(tags: &str) -> HashMap<&str, &str> {
@@ -125,6 +181,15 @@ fn parser(ligne: &str) -> Option<Evenement> {
 
    
 }
+
+impl FromStr for Evenement {
+    type Err = ();
+
+    fn from_str(ligne: &str) -> Result<Self, Self::Err> {
+        parser(ligne).ok_or(())
+    }
+}
+
 fn main() -> io::Result<()> {
     let chaine = std::env::args().nth(1).unwrap_or(String::from("dantekfr")); // si un argument est donné, on récupère la chaine, sinon par défaut dantekfr.
     
@@ -143,30 +208,9 @@ fn main() -> io::Result<()> {
             continue;
         }
         
-        let Some(evenement) = parser(&ligne) else {continue};
-        
-        match evenement {
-            Message { pseudo, couleur, texte, action} => {
-                let style = match couleur {
-                    Some((r, g, b)) => format!("\x1b[1;38;2;{r};{g};{b}m"),
-                    None => "\x1b[1m".to_string(),
-                };
-
-                if action {
-                    println!("{style}\x1b[3m* {pseudo} {texte}\x1b[0m");
-                } else {
-                    println!("{style}{pseudo}\x1b[0m : {texte}");
-                }
-
-            }
-            Abonnement { pseudo, mois: 1 } => println!("{pseudo} s'abonne !"),
-            Abonnement { pseudo, mois } => println!("{pseudo} s'abonne ! Cela fait {mois} d'abonnement !"),
-            SubOffert { donateur, receveur } => println!("{donateur} offre un abonnement à {receveur}"),
-            Raid { pseudo, viewers } => println!("{pseudo} raid la chaine avec {viewers} viewers !"),
-            MessageSupprime { pseudo, texte } => println!("Message de {pseudo} supprimé : {texte}"),
-            Exclusion { pseudo, duree: Some(secondes) } => println!("{pseudo} est banni pour {secondes} s"),
-            Exclusion { pseudo, duree: None } => println!("{pseudo} est banni définitivement."),
-            ChatEfface => println!("le chat a été effacé"),
+        if let Ok(evenement) = ligne.parse::<Evenement>() {
+            if evenement.est_un_bot() {continue; }
+            println!("{evenement}");
         }
     }
     Ok(())
