@@ -5,7 +5,10 @@ mod irc;
 
 mod evenement;
 use evenement::Evenement;
+use evenement::Evenement::Message;
 
+mod stats;
+use stats::Stats;
 
 fn main() -> io::Result<()> {
     let chaine = std::env::args().nth(1).unwrap_or(String::from("dantekfr")); // si un argument est donné, on récupère la chaine, sinon par défaut dantekfr.
@@ -16,6 +19,8 @@ fn main() -> io::Result<()> {
     
     let lecteur = BufReader::new(flux.try_clone()?);
     
+    let mut stats = Stats::nouvelles();
+
     for ligne in lecteur.lines() {
         let ligne = ligne?;
         
@@ -27,6 +32,7 @@ fn main() -> io::Result<()> {
         
         if let Ok(evenement) = ligne.parse::<Evenement>() {
             if evenement.est_un_bot() {continue; }
+            if let Message { pseudo, ..} = &evenement { stats.compter(&pseudo);}
             println!("{evenement}");
         }
     }
