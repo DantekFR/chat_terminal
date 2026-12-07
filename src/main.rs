@@ -71,7 +71,7 @@ impl fmt::Display for Evenement {
 
                 }
                 Abonnement { pseudo, mois: 1 } => write!(f, "{pseudo} s'abonne !"),
-                Abonnement { pseudo, mois } => write!(f, "{pseudo} s'abonne ! Cela fait {mois} d'abonnement !"),
+                Abonnement { pseudo, mois } => write!(f, "{pseudo} s'abonne ! Cela fait {mois} mois d'abonnement !"),
                 SubOffert { donateur, receveur } => write!(f, "{donateur} offre un abonnement à {receveur}"),
                 Raid { pseudo, viewers } => write!(f, "{pseudo} raid la chaine avec {viewers} viewers !"),
                 MessageSupprime { pseudo, texte } => write!(f, "Message de {pseudo} supprimé : {texte}"),
@@ -115,6 +115,8 @@ fn nom(tags: &HashMap<&str, &str>, defaut: &str) -> String {
 // exemple de ligne à découper "@color=#FF8964;display-name=Moustik :moustik!moustik@moustik.tmi.twitch.tv PRIVMSG #dantekfr :salut"
 fn parser(ligne: &str) -> Option<Evenement> {
     
+    println!("{ligne}");
+
     let (tags, reste) = ligne.strip_prefix('@')?.split_once(' ')?; // tags = "color=#FF8964;display-name=Moustik reste" = ":moustik!moustik@moustik.tmi.twitch.tv PRIVMSG #dantekfr :salut"
     let (prefixe, reste) = reste.strip_prefix(':')?.split_once(' ')?; // prefixe = "moustik!moustik@moustik.tmi.twitch.tv" reste = "PRIVMSG #dantekfr :salut"
     let (commande, reste) = reste.split_once(' ')?; // commande = "PRIVMSG" reste = "#dantekfr :salut"
@@ -182,6 +184,7 @@ fn parser(ligne: &str) -> Option<Evenement> {
    
 }
 
+// Cela nous permet de lire un évènement
 impl FromStr for Evenement {
     type Err = ();
 
@@ -219,48 +222,25 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn lit_un_message() {
-        let Some(Message { pseudo, couleur, texte, action: _ }) = parser("@color=#FF8964;display-name=Moustik :moustik!moustik@moustik.tmi.twitch.tv PRIVMSG #dantekfr :salut le chat")
-        else { panic!("ce n'est pas un message !"); };
-        
-        assert_eq!(pseudo, "Moustik");
-        assert_eq!(couleur, Some((255, 137, 100)));
-        assert_eq!(texte, "salut le chat");
-    }
-
-    #[test]
-    fn lit_un_me() {
-        let Some(Message { pseudo: _, couleur: _, texte, action}) = parser("@display-name=Moustik :moustik!moustik@moustik.tmi.twitch.tv PRIVMSG #dantekfr :\x01ACTION danse\x01")
-        else { panic!("ce n'est pas une commande !"); };
     
-        assert_eq!(texte, "danse");
-        assert!(action); // assert! = vérifie que c'est true
+    fn lire(ligne: &str) -> String {
+        match ligne.parse::<Evenement>() {
+            Ok(evenement) => evenement.to_string(),
+            Err(_) => "(ignoré)".to_string(),
+        }
     }
 
     #[test]
-    fn lit_un_raid() {
-        let Some(Raid { pseudo, viewers }) = parser("@display-name=Squeezie;msg-id=raid;msg-param-displayName=Squeezie;msg-param-viewerCount=1500 :tmi.twitch.tv USERNOTICE #dantekfr") else {
-            panic!("ce n'est pas un raid !");
-        };
-
-        assert_eq!(pseudo, "Squeezie");
-        assert_eq!(viewers, 1500);
-    }
-
-    #[test]
-    fn lit_une_exclusion() {
-        let Some(Exclusion { pseudo, duree }) = parser("@ban-duration=600 :tmi.twitch.tv CLEARCHAT #dantekfr :kiwi") else {
-            panic!("ce n'est pas une exclusion !");
-        };
-
-        assert_eq!(pseudo, "kiwi");
-        assert_eq!(duree, Some(600));
-    }
-
-    #[test]
-    fn lit_un_chat_efface() {
-        assert!(matches!(parser("@room-id=1 :tmi.twitch.tv CLEARCHAT #dantekfr"), Some(ChatEfface)));
+    fn test_fonction() {
+        assert_eq!(lire("@display-name=Moustik :moustik!moustik@moustik.tmi.twitch.tv PRIVMSG #dantekfr :@display-name=moustik-tigre :moustik!moustik.tm@moustik.tmi.twitch.tv PRIVMSG #dantekfr"), "\u{1b}[1mMoustik\u{1b}[0m : @display-name=moustik-tigre :moustik!moustik.tm@moustik.tmi.twitch.tv PRIVMSG #dantekfr");
+        assert_eq!(lire("@display-name=Dante :moustik!moustik@moustik.tmi.twitch.tv PRIVMSG #dantekfr :\x01ACTION danse\x01"), "\u{1b}[1m\u{1b}[3m* Dante danse\u{1b}[0m");
+        assert_eq!(lire("@display-name=Kiwi;login=kiwi;msg-id=resub;system-msg=Kiwi\\ssubscribed... :tmi.twitch.tv USERNOTICE #dantekfr :12 mois déjà !"), "Kiwi s'abonne !");
+        assert_eq!(lire("@display-name=Kiwi;login=kiwi;msg-id=resub;msg-param-cumulative-months=12;system-msg=Kiwi\\ssubscribed... :tmi.twitch.tv USERNOTICE #dantekfr :12 mois déjà !"), "Kiwi s'abonne ! Cela fait 12 mois d'abonnement !");
+        assert_eq!(lire("@display-name=Moustik;login=moustik;msg-id=subgift;msg-param-recipient-display-name=Pomme;msg-param-months=1 :tmi.twitch.tv USERNOTICE #dantekfr"), "Moustik offre un abonnement à Pomme");
+        assert_eq!(lire("@display-name=Squeezie;msg-id=raid;msg-param-displayName=Squeezie;msg-param-viewerCount=1500 :tmi.twitch.tv USERNOTICE #dantekfr"), "Squeezie raid la chaine avec 1500 viewers !");
+        assert_eq!(lire("@login=kiwi;target-msg-id=abc-123 :tmi.twitch.tv CLEARMSG #dantekfr :message supprimé"), "Message de kiwi supprimé : message supprimé");
+        assert_eq!(lire("@ban-duration=600 :tmi.twitch.tv CLEARCHAT #dantekfr :kiwi"), "kiwi est banni pour 600 s");
+        assert_eq!(lire("@room-id=1538115585;target-user-id=1532720812;tmi-sent-ts=1796640934765 :tmi.twitch.tv CLEARCHAT #dantekfr :goldmacaw_"), "goldmacaw_ est banni définitivement.");
+        assert_eq!(lire("@room-id=1538115585;target-user-id=1532720812;tmi-sent-ts=1796640934765 :tmi.twitch.tv CLEARCHAT #dantekfr"), "le chat a été effacé");
     }
 }
